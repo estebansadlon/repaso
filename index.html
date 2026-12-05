@@ -348,10 +348,24 @@ function undo(){const u=undoStack.pop();if(!u)return;clearTimeout(sess.timer);co
  S.meta=JSON.parse(u.meta);const mc=S.meta.mode!=='c';Object.assign(sess,{q:u.q,pos:u.pos,done:u.done,total:u.total,shown:!mc,pick:null,opts:null});save(u.k);save('meta');render()}
 
 /* ---------- voz ---------- */
+const ROBOT=/\b(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|fred|kathy|princess|grandma|grandpa|rocko|shelley|flo|eddy|reed|sandy)\b/i;
+const PREF={en:['en-NZ','en-AU','en-GB','en-IE','en-US'],zh:['zh-CN','zh-TW','zh-HK'],fr:['fr-FR','fr-CA'],de:['de-DE','de-AT','de-CH']};
+const nl=v=>v.lang.replace('_','-');
+function voiceScore(v,d){let sc=0;const n=v.name;
+ if(/premium/i.test(n))sc+=100;else if(/enhanced|mejorad|améliorée|erweitert/i.test(n))sc+=70;
+ if(/natural|neural|online/i.test(n))sc+=60;if(/^google/i.test(n))sc+=35;if(ROBOT.test(n))sc-=200;
+ const k=(PREF[d.id]||[]).indexOf(nl(v));if(k>=0)sc+=20-k*3;if(v.localService===false)sc+=5;return sc}
+function voicesFor(d){try{return (window.speechSynthesis?.getVoices()||[]).filter(v=>nl(v).toLowerCase().startsWith(d.lang.slice(0,2)))}catch(e){return[]}}
+function pickVoice(d){const vs=voicesFor(d);const want=S.meta.voices?.[d.id];if(want){const v=vs.find(v=>v.name===want);if(v)return v}
+ return vs.slice().sort((a,b)=>voiceScore(b,d)-voiceScore(a,d))[0]||null}
+let duck=null;
+function duckStart(){try{if(typeof yp==='undefined'||!yp||!yp.getPlayerState)return;const st=yp.getPlayerState();if(st!==1&&st!==3)return;
+ if(!duck)duck={vol:yp.getVolume?.()??100};yp.setVolume(Math.max(5,Math.round(duck.vol*.25)))}catch(e){}}
+function duckEnd(){if(!duck)return;const dk=duck;duck=null;try{yp.setVolume(dk.vol);const resume=()=>{try{if(yp.getPlayerState()!==1)yp.playVideo()}catch(e){}};setTimeout(resume,120);setTimeout(resume,700)}catch(e){}}
 function speak(text,deck){try{const ss=window.speechSynthesis;if(!ss){toast('Tu navegador no tiene voz');return}
- ss.cancel();const u=new SpeechSynthesisUtterance(text.replace(/\(.*?\)|…|→/g,' '));const vs=ss.getVoices();
- const v=vs.find(v=>v.lang.replace('_','-')===deck.lang)||(deck.alt&&vs.find(v=>v.lang.replace('_','-')===deck.alt))||vs.find(v=>v.lang.slice(0,2)===deck.lang.slice(0,2));
- u.lang=v?v.lang:deck.lang;if(v)u.voice=v;u.rate=deck.id==='en'?.95:.85;ss.speak(u)}catch(e){toast('No se pudo reproducir el audio')}}
+ ss.cancel();const u=new SpeechSynthesisUtterance(text.replace(/\(.*?\)|…|→/g,' '));const v=pickVoice(deck);
+ u.lang=v?nl(v):deck.lang;if(v)u.voice=v;u.rate=deck.id==='en'?.92:.85;u.pitch=1;
+ duckStart();u.onend=u.onerror=()=>duckEnd();setTimeout(()=>{if(duck&&!ss.speaking)duckEnd()},8000);ss.speak(u)}catch(e){duckEnd();toast('No se pudo reproducir el audio')}}
 
 /* ---------- vistas ---------- */
 const SPK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
@@ -445,10 +459,13 @@ function settingsHTML(){const m=S.meta;const sb=(k,v,l)=>`<button data-dir="${v}
  <p class="hint">Elegir la opción: te muestro la palabra y elegís el significado entre cuatro. Clásica: das vuelta la tarjeta y te calificás vos.</p>
  <label>Qué mostrar primero</label><div class="seg">${sb('dir','f','Idioma → español')}${sb('dir','r','Español → idioma')}${sb('dir','m','Mezclado')}</div>
  <p class="hint">Español → idioma es más difícil, pero te entrena para hablar.</p></div>
+ <div class="panel"><label>Voces</label><p class="hint" style="margin-top:0">Elegí la voz de cada idioma. Las que dicen Premium o Mejorada suenan mucho más naturales.</p>${DECKS.map(d=>{const vs=voicesFor(d).slice().sort((a,b)=>voiceScore(b,d)-voiceScore(a,d));const cur=S.meta.voices?.[d.id]||'';
+ return `<label for="vo-${d.id}">${esc(d.name.split(' ·')[0])}</label><div class="row" style="margin-top:0;flex-wrap:nowrap"><select id="vo-${d.id}" data-voice="${d.id}" style="flex:1"><option value="">Automática (la mejor que tengas)</option>${vs.map(v=>`<option value="${esc(v.name)}" ${v.name===cur?'selected':''}>${esc(v.name)} · ${esc(nl(v))}</option>`).join('')}</select><button class="btn ghost" data-tryvoice="${d.id}" type="button">Probar</button></div>`}).join('')}
+ ${voicesFor(DK.en).some(v=>/premium|enhanced|mejorad/i.test(v.name))?'':'<p class="hint"><b>Para voces mucho más naturales en el iPhone:</b> Ajustes → Accesibilidad → Contenido leído → Voces → Inglés, y descargá una voz <b>Premium</b> o <b>Mejorada</b> (por ejemplo Karen de Australia o Serena del Reino Unido). Hacé lo mismo con chino, francés y alemán. Después volvé a abrir esta app.</p>'}</div>
  <div class="panel"><label>Copia de seguridad</label><p class="hint">Copiá todo tu progreso como texto para guardarlo en Notas. Para restaurarlo, pegalo abajo.</p>
  <div class="row"><button class="btn ghost" data-copy>Copiar mi progreso</button></div>
  <label for="rt">Restaurar</label><textarea id="rt" placeholder="Pegá acá tu copia"></textarea><div class="row"><button class="btn ghost" data-restore>Restaurar copia</button></div></div>
- <div class="panel"><label>Dónde se guarda</label><p class="hint" style="margin-top:0">${status==='cloud'?'Tu progreso se guarda en tu cuenta de Claude y aparece igual en el celular y la compu.':'Ahora mismo se guarda solo en este equipo. Abrí la app con tu cuenta de Claude iniciada para guardarlo en la nube.'}</p></div>`}
+ <div class="panel"><label>Dónde se guarda</label><p class="hint" style="margin-top:0">${status==='cloud'?'Tu progreso se guarda en tu cuenta de Claude y aparece igual en el celular y la compu.':'Tu progreso se guarda en este iPhone. Cada tanto usá Copiar mi progreso y guardalo en Notas, por las dudas.'}</p></div>`}
 function render(){const app=$('#app');
  app.innerHTML=view==='study'?studyHTML():view==='add'?addHTML():view==='browse'?browseHTML():view==='settings'?settingsHTML():homeHTML();
  if(view==='browse')$('#bl').innerHTML=listHTML('');window.scrollTo(0,0)}
@@ -485,6 +502,7 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-undo'))return undo();
  if(b.hasAttribute('data-say')){const cur=curCard();if(cur)speak(cur.c.f,DK[cur.it.k]);return}
  if(b.dataset.edit)return openEdit(b.dataset.edit);
+ if(b.dataset.tryvoice){const dd=DK[b.dataset.tryvoice];speak({en:'Kia ora! Sweet as, see you at the dairy.',zh:'你好，我叫埃斯特万。',fr:'Bonjour, je m\'appelle Esteban.',de:'Hallo, ich heiße Esteban.'}[dd.id],dd);return}
  if(b.dataset.dir){S.meta.dir=b.dataset.dir;save('meta');render();return}
  if(b.hasAttribute('data-copy')){navigator.clipboard.writeText(JSON.stringify(S)).then(()=>toast('Copiado. Pegalo en Notas para guardarlo.'),()=>{$('#rt').value=JSON.stringify(S);toast('Seleccioná el texto de abajo y copialo')});return}
  if(b.hasAttribute('data-restore')){try{const j=JSON.parse($('#rt').value);if(!j.meta||!j.decks)throw 0;
@@ -495,6 +513,7 @@ document.addEventListener('keydown',e=>{if(view!=='study'||!sess||e.target.match
  if(!sess.shown&&(e.key===' '||e.key==='Enter')){e.preventDefault();sess.shown=true;render()}
  else if(sess.shown&&'1234'.includes(e.key))answer(+e.key-1)});
 document.addEventListener('change',e=>{const id=e.target.id;
+ if(e.target.dataset.voice){S.meta.voices=S.meta.voices||{};S.meta.voices[e.target.dataset.voice]=e.target.value;save('meta');toast('Voz guardada')}
  if(id==='ad'){addDeck=e.target.value;render()}
  if(id==='bd'){browseDeck=e.target.value;render()}
  if(id==='sg'){S.meta.goal=Math.max(5,Math.min(300,+e.target.value||20));save('meta');toast('Meta actualizada')}
@@ -508,7 +527,7 @@ document.addEventListener('submit',e=>{
   if(!lines.length){toast('Escribí al menos frente ; significado');return}
   for(const a of lines)S.decks[addDeck].cards.push(mkCard(a,today()));save(addDeck);$('#bt').value='';toast(lines.length+' tarjetas agregadas')}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view==='home')render()});
-try{window.speechSynthesis&&window.speechSynthesis.getVoices()}catch(e){}
+try{const ss=window.speechSynthesis;if(ss){ss.getVoices();ss.addEventListener?.('voiceschanged',()=>{if(view==='settings')render()})}}catch(e){}
 render();connect();
 
 /* ---------- reproductor de YouTube (Inky Cat Lofi) ---------- */
